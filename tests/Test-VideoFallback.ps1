@@ -39,8 +39,9 @@ try {
         if ($server.HasExited) { throw "Gallery exited during startup. $(Get-Content $log -Raw)" }
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the gallery.' }
         Start-Sleep -Milliseconds 100
-    } until ((Get-Content -LiteralPath $log -Raw) -match 'Now listening on: (http://127\.0\.0\.1:\d+)')
-    $url = $Matches[1]
+        $listener = [regex]::Match([string](Get-Content -LiteralPath $log -Raw), 'Now listening on: (http://127\.0\.0\.1:\d+)')
+    } until ($listener.Success)
+    $url = $listener.Groups[1].Value
 
     $lock = [IO.File]::Open($good, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
     try {
