@@ -29,6 +29,7 @@ Requires Windows x64, an NTFS gallery folder writable by the app account, and th
 | `Icon:width`, `Icon:height` | `100`, `100` | Max icon dimensions in px. |
 | `Thumbnail:name`, `Icon:name`, `MetaFile` | `thumbnail`, `icon`, `_meta.json` | Stream and folder index names. |
 | `MediaClipStart`, `MediaClipLength` | `10`, `15` | Video preview start offset and duration (seconds). |
+| `MediaToolTimeout`, `MediaToolMemoryLimit` | `120`, `4096` | Seconds and megabytes of memory one FFmpeg run may use on a video. A video that passes either limit plays as the original file with no preview. `0` sets no limit. |
 | `RegenerateThumbnails` | `false` | Forces regeneration on folder visit (reset to `false` afterward). |
 
 ## Documentation

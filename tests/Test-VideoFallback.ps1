@@ -5,6 +5,27 @@ $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $PublishDirectory).Path
 $scratch = [IO.Directory]::CreateTempSubdirectory('ImageGallery-video-')
 $server = $null
+
+# Starts the published gallery on a free port and returns its address. $settings adds to its environment.
+function Start-Gallery([string] $gallery, [string] $name, [hashtable] $settings = @{}) {
+    $log = Join-Path $scratch "$name.log"
+    $start = @{
+        FilePath = (Join-Path $publish 'ImageGallery.exe'); WorkingDirectory = $publish; WindowStyle = 'Hidden'
+        Environment = @{ GalleryPath = $gallery; TempDir = (Join-Path $scratch 'work'); ASPNETCORE_URLS = 'http://127.0.0.1:0' } + $settings
+        RedirectStandardOutput = $log; RedirectStandardError = (Join-Path $scratch "$name.err"); PassThru = $true
+    }
+    $script:server = Start-Process @start
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        if ($server.HasExited) { throw "Gallery exited during startup. $(Get-Content $log -Raw)" }
+        if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the gallery.' }
+        Start-Sleep -Milliseconds 100
+        $output = Get-Content -LiteralPath $log -Raw
+        $listener = [regex]::Match("$output", 'Now listening on: (http://127\.0\.0\.1:\d+)')
+    } until ($listener.Success)
+    $listener.Groups[1].Value
+}
+
 try {
     # The app writes its log beside the executable. Keep the release output pristine.
     $publish = Join-Path $scratch 'app'
@@ -27,22 +48,7 @@ try {
     )
     if ($LASTEXITCODE -ne 0) { throw 'Could not generate the encrypted test input.' }
 
-    $log = Join-Path $scratch 'server.log'
-    $start = @{
-        FilePath = (Join-Path $publish 'ImageGallery.exe'); WorkingDirectory = $publish; WindowStyle = 'Hidden'
-        Environment = @{ GalleryPath = $gallery; TempDir = (Join-Path $scratch 'work'); ASPNETCORE_URLS = 'http://127.0.0.1:0' }
-        RedirectStandardOutput = $log; RedirectStandardError = (Join-Path $scratch 'server.err'); PassThru = $true
-    }
-    $server = Start-Process @start
-    $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    do {
-        if ($server.HasExited) { throw "Gallery exited during startup. $(Get-Content $log -Raw)" }
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the gallery.' }
-        Start-Sleep -Milliseconds 100
-        $output = Get-Content -LiteralPath $log -Raw
-        $listener = [regex]::Match("$output", 'Now listening on: (http://127\.0\.0\.1:\d+)')
-    } until ($listener.Success)
-    $url = $listener.Groups[1].Value
+    $url = Start-Gallery $gallery 'server'
 
     $lock = [IO.File]::Open($good, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
     try {
@@ -62,6 +68,19 @@ try {
         if ($original.StatusCode -ne 206) { throw "Could not read the original $name." }
     }
     Write-Host 'Mixed video folder passed.'
+
+    # A second gallery gives the FFmpeg tools a time limit that no run can meet. The playable video must fall back
+    # to its original file, and the stopped tools must be gone.
+    $server.Kill($true)
+    $server.WaitForExit()
+    $limited = $scratch.CreateSubdirectory("$($scratch.Name)-limited").FullName
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/video.mp4') -Destination (Join-Path $limited 'good.mp4')
+    $url = Start-Gallery $limited 'limited' @{ MediaToolTimeout = '0.001' }
+    $index = Invoke-RestMethod "$url/api/dir/" -TimeoutSec 20
+    if ($index.'good.mp4'.type -ne 'video' -or !$index.'good.mp4'.previewUnavailable) { throw 'A tool that passed its time limit did not fall back to the original file.' }
+    $tools = @(Get-Process ffmpeg, ffprobe -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($publish, [StringComparison]::OrdinalIgnoreCase) })
+    if ($tools) { throw 'A tool that passed its time limit is still running.' }
+    Write-Host 'Tool time limit passed.'
 } finally {
     if ($server -and !$server.HasExited) {
         $server.Kill($true)

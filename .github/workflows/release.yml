@@ -55,6 +55,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      # Lets the signing step sign in to Azure with the run's GitHub token.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +88,26 @@ jobs:
       - name: Test the video preview fallback
         if: inputs.test
         run: ./tests/Test-VideoFallback.ps1 -PublishDirectory artifacts/publish
+
+      # Signs the application's binaries and the FFmpeg programs and libraries built for it, before the ZIP and its
+      # checksum are made from them. The libraries the FFmpeg package copies from MSYS2 (dav1d, x264, zlib and
+      # winpthread) stay as their publisher built them. A file that carries a signature already keeps it. Azure trusts
+      # the main branch alone, so a dry run from another branch packages them unsigned.
+      - name: Sign the application
+        if: github.ref == 'refs/heads/main'
+        uses: auroris/AurorisNet.Build/actions/sign@main
+        with:
+          files: |
+            artifacts/publish/ImageGallery.exe
+            artifacts/publish/ImageGallery.dll
+            artifacts/publish/ffmpeg/*.exe
+            artifacts/publish/ffmpeg/av*.dll
+            artifacts/publish/ffmpeg/sw*.dll
+          client-id: ${{ vars.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_TENANT_ID }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          account: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
 
       # The ZIP carries the licenses of the components it bundles, beside the README.
       - name: Package the ZIP and its checksum

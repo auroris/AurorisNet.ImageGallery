@@ -59,7 +59,10 @@ namespace ImageGallery
             {
                 Ext = new List<string>(Program.AppConfiguration.GetSection("Videos").Get<string[]>() ?? Array.Empty<string>()),
                 ClipStart = Program.AppConfiguration.GetValue<int>("MediaClipStart"),
-                ClipLength = Program.AppConfiguration.GetValue<int>("MediaClipLength")
+                ClipLength = Program.AppConfiguration.GetValue<int>("MediaClipLength"),
+                // A settings file from an earlier version has neither limit, so both have defaults here.
+                ToolTimeout = Program.AppConfiguration.GetValue<double>("MediaToolTimeout", 120),
+                ToolMemoryLimit = Program.AppConfiguration.GetValue<long>("MediaToolMemoryLimit", 4096)
             };
         }
 
@@ -112,6 +115,10 @@ namespace ImageGallery
             public int ClipStart;
             /// <summary>Duration in seconds of the thumbnail clip.</summary>
             public int ClipLength;
+            /// <summary>Seconds one FFmpeg or FFprobe run may take before it is stopped. Zero sets no limit.</summary>
+            public double ToolTimeout;
+            /// <summary>Megabytes of memory one FFmpeg or FFprobe run may commit. Zero sets no limit.</summary>
+            public long ToolMemoryLimit;
         }
     }
 }

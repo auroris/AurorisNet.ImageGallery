@@ -13,6 +13,8 @@ Swagger UI is available at `/swagger` in the `Development` environment.
 
 Videos that fail preview generation stay clickable with `"previewUnavailable": true` in `_meta.json`.
 
+Each FFmpeg and FFprobe run is confined to a Windows job object: it cannot start another process, and Windows ends it when the gallery exits. `MediaToolTimeout` and `MediaToolMemoryLimit` bound its time and memory. A video that passes either limit is logged as a warning and marked `previewUnavailable`; it is tried again after the file changes or with `RegenerateThumbnails`.
+
 ## NTFS stream notes
 
 - Inspect streams in PowerShell with `Get-Item .\photo.jpg -Stream *`.
