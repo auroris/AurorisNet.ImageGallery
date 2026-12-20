@@ -1,3 +1,4 @@
+#Requires -Version 7.4
 # Run against a framework-dependent Windows publish, using its own FFmpeg tools.
 param([Parameter(Mandatory)][string] $PublishDirectory)
 
@@ -5,26 +6,7 @@ $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $PublishDirectory).Path
 $scratch = [IO.Directory]::CreateTempSubdirectory('ImageGallery-video-')
 $server = $null
-
-# Starts the published gallery on a free port and returns its address. $settings adds to its environment.
-function Start-Gallery([string] $gallery, [string] $name, [hashtable] $settings = @{}) {
-    $log = Join-Path $scratch "$name.log"
-    $start = @{
-        FilePath = (Join-Path $publish 'ImageGallery.exe'); WorkingDirectory = $publish; WindowStyle = 'Hidden'
-        Environment = @{ GalleryPath = $gallery; TempDir = (Join-Path $scratch 'work'); ASPNETCORE_URLS = 'http://127.0.0.1:0' } + $settings
-        RedirectStandardOutput = $log; RedirectStandardError = (Join-Path $scratch "$name.err"); PassThru = $true
-    }
-    $script:server = Start-Process @start
-    $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    do {
-        if ($server.HasExited) { throw "Gallery exited during startup. $(Get-Content $log -Raw)" }
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the gallery.' }
-        Start-Sleep -Milliseconds 100
-        $output = Get-Content -LiteralPath $log -Raw
-        $listener = [regex]::Match("$output", 'Now listening on: (http://127\.0\.0\.1:\d+)')
-    } until ($listener.Success)
-    $listener.Groups[1].Value
-}
+. (Join-Path $PSScriptRoot 'GalleryHost.ps1')
 
 try {
     # The app writes its log beside the executable. Keep the release output pristine.
@@ -61,7 +43,14 @@ try {
 
     $index = Invoke-RestMethod "$url/api/dir/" -TimeoutSec 20
     if ($index.'good.mp4'.type -ne 'video' -or $index.'good.mp4'.previewUnavailable) { throw 'Lost playable video.' }
-    $null = Invoke-WebRequest "$url/api/media/thumb/good.mp4" -TimeoutSec 10
+    # A preview is an MP4 file whatever its source is, and the icon is a still frame as wide as Icon:width.
+    $preview = Get-Answer '/api/media/thumb/good.mp4'
+    if ([string]$preview.Headers['Content-Type'] -ne 'video/mp4' -or
+        [Text.Encoding]::Latin1.GetString($preview.RawContentStream.ToArray(), 4, 4) -ne 'ftyp') { throw 'The preview of the playable video is not an MP4 file.' }
+    $icon = Get-Answer '/api/media/icon/good.mp4'
+    if ([string]$icon.Headers['Content-Type'] -ne 'image/png' -or (Get-PngSize $icon)[0] -ne 100) { throw 'Unexpected icon for the playable video.' }
+    $range = Invoke-WebRequest "$url/api/media/file/good.mp4" -Headers @{Range = 'bytes=0-7'} -TimeoutSec 10
+    if ($range.StatusCode -ne 206 -or [string]$range.Headers['Content-Range'] -ne "bytes 0-7/$($bytes.Length)") { throw 'A byte range of the playable video was not served.' }
     foreach ($name in 'empty.mp4', 'partial.mp4', 'encrypted.mp4') {
         if ($index.$name.type -ne 'video' -or !$index.$name.previewUnavailable) { throw "Missing original-file fallback for $name." }
         $original = Invoke-WebRequest "$url/api/media/file/$name" -Headers @{Range = 'bytes=0-7'} -TimeoutSec 10
@@ -69,10 +58,24 @@ try {
     }
     Write-Host 'Mixed video folder passed.'
 
+    # The index is stored in the folder. A visit that finds nothing changed leaves it as it is, and a video without a
+    # preview is tried again only after its file changes.
+    $stored = Get-Item -LiteralPath (Join-Path $gallery '_meta.json')
+    $stamp = [DateTime]::new(2001, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+    $stored.LastWriteTimeUtc = $stamp
+    $again = Read-Json (Get-Answer '/api/dir/')
+    $stored.Refresh()
+    if ($stored.LastWriteTimeUtc -ne $stamp) { throw 'A visit that found nothing changed wrote the index again.' }
+    if ($again.'good.mp4'.type -ne 'video' -or !$again.'partial.mp4'.previewUnavailable) { throw 'The stored index lost a video.' }
+    [IO.File]::WriteAllBytes((Join-Path $gallery 'partial.mp4'), $bytes)
+    if ((Read-Json (Get-Answer '/api/dir/')).'partial.mp4'.previewUnavailable) { throw 'A replaced video was not tried again.' }
+    $null = Get-Answer '/api/media/thumb/partial.mp4'
+    if (Get-ChildItem -LiteralPath (Join-Path $scratch 'work') -Force) { throw 'A video tool left a scratch file behind.' }
+    Write-Host 'Stored index passed.'
+
     # A second gallery gives the FFmpeg tools a time limit that no run can meet. The playable video must fall back
     # to its original file, and the stopped tools must be gone.
-    $server.Kill($true)
-    $server.WaitForExit()
+    Stop-Gallery
     $limited = $scratch.CreateSubdirectory("$($scratch.Name)-limited").FullName
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/video.mp4') -Destination (Join-Path $limited 'good.mp4')
     $url = Start-Gallery $limited 'limited' @{ MediaToolTimeout = '0.001' }
@@ -82,10 +85,7 @@ try {
     if ($tools) { throw 'A tool that passed its time limit is still running.' }
     Write-Host 'Tool time limit passed.'
 } finally {
-    if ($server -and !$server.HasExited) {
-        $server.Kill($true)
-        $server.WaitForExit()
-    }
+    Stop-Gallery
     if ($scratch.Parent.FullName.TrimEnd('\') -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
         Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
     }
