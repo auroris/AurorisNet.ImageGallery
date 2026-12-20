@@ -13,7 +13,7 @@ try {
     # The app writes its log beside the executable. Keep the release output pristine.
     $publish = Join-Path $scratch 'app'
     Copy-Item -LiteralPath $source -Destination $publish -Recurse
-    # Progress uses a named memory-mapped file per gallery directory. Give this run a unique name.
+    # The gallery is a folder of its own inside the scratch folder, beside the copy of the application.
     $gallery = $scratch.CreateSubdirectory($scratch.Name).FullName
     $good = Join-Path $gallery 'good.mp4'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/video.mp4') -Destination $good

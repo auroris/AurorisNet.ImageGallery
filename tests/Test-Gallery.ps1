@@ -36,7 +36,7 @@ try {
     # The app writes its log beside the executable. Keep the release output pristine.
     $publish = Join-Path $scratch 'app'
     Copy-Item -LiteralPath $source -Destination $publish -Recurse
-    # Progress uses a named memory-mapped file per gallery directory. Give this run a unique name.
+    # The gallery is a folder of its own inside the scratch folder, beside the copy of the application.
     $gallery = $scratch.CreateSubdirectory($scratch.Name).FullName
 
     # The same 48 by 32 image at the top, in a folder, two folders down and in a second folder called album. A folder

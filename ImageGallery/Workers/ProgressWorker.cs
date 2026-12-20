@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
@@ -10,7 +11,7 @@ namespace ImageGallery.Workers
     /// <summary>
     /// Tracks thumbnail-generation progress for a single directory and exposes it via a
     /// Windows memory-mapped file so the progress can be read from any request without
-    /// shared in-process state. The MMF is named after the directory and holds a completion
+    /// shared in-process state. The MMF is named from the directory's full path and holds a completion
     /// percentage byte followed by a length-prefixed UTF-8 string of the current work item.
     /// <para>
     /// Callers register each unit of work with <see cref="AddWork"/> before starting it,
@@ -40,11 +41,23 @@ namespace ImageGallery.Workers
 
         /// <summary>
         /// Opens or creates the memory-mapped file for <paramref name="workDirectory"/>.
-        /// The MMF is keyed by directory name, so two requests for the same directory share state.
+        /// The MMF is keyed by the directory's full path, so two requests for the same directory share state
+        /// and two directories with the same name do not.
         /// </summary>
         public ProgressWorker(DirectoryInfo workDirectory)
         {
-            mmf = MemoryMappedFile.CreateOrOpen(workDirectory.Name, MmfCapacity);
+            mmf = MemoryMappedFile.CreateOrOpen(GetMappingName(workDirectory), MmfCapacity);
+        }
+
+        /// <summary>
+        /// Returns the name of the memory-mapped file for <paramref name="workDirectory"/>. A mapping name
+        /// cannot hold a backslash and has a length limit, so it is a hash of the full path. Windows reads a
+        /// path without regard to case or to a separator at its end, so neither changes the name.
+        /// </summary>
+        internal static string GetMappingName(DirectoryInfo workDirectory)
+        {
+            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workDirectory.FullName)).ToUpperInvariant();
+            return "ImageGallery-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
         }
 
         /// <summary>
