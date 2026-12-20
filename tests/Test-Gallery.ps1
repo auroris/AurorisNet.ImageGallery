@@ -16,6 +16,22 @@ function New-Image([string] $path, [string] $size) {
     if ($LASTEXITCODE -ne 0) { throw "Could not generate $path." }
 }
 
+# The name of the memory-mapped file in which the gallery keeps the progress of a visit to a folder: a hash of the
+# folder's full path, in upper case and with no separator at its end.
+function Get-ProgressName([string] $folder) {
+    $path = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($folder)).ToUpperInvariant()
+    'ImageGallery-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($path)))
+}
+
+# Opens the memory-mapped file of that name and writes a percentage into it, as a visit under way does. The mapping
+# lasts until it is disposed.
+function New-Progress([string] $name, [byte] $percent) {
+    $mapping = [IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen($name, 2048)
+    $view = $mapping.CreateViewAccessor()
+    try { $view.Write(0, $percent) } finally { $view.Dispose() }
+    $mapping
+}
+
 try {
     # The app writes its log beside the executable. Keep the release output pristine.
     $publish = Join-Path $scratch 'app'
@@ -23,15 +39,15 @@ try {
     # Progress uses a named memory-mapped file per gallery directory. Give this run a unique name.
     $gallery = $scratch.CreateSubdirectory($scratch.Name).FullName
 
-    # The same 48 by 32 image at the top, in a folder and two folders down. A folder without media, a folder whose
-    # name starts with $ and a file that is not media must stay out of the index.
+    # The same 48 by 32 image at the top, in a folder, two folders down and in a second folder called album. A folder
+    # without media, a folder whose name starts with $ and a file that is not media must stay out of the index.
     $photo = Join-Path $gallery 'photo.png'
     New-Image $photo '48:32'
     Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery 'Shot.PNG')
     # A 48 by 32 JPEG whose EXIF orientation is a quarter turn, with an IPTC object name and caption.
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/captioned.jpg') -Destination $gallery
     Set-Content -LiteralPath (Join-Path $gallery 'notes.txt') -Value 'Not media.'
-    foreach ($folder in 'album', 'outer/inner', '$hidden') {
+    foreach ($folder in 'album', 'outer/inner', 'outer/inner/album', '$hidden') {
         $null = [IO.Directory]::CreateDirectory((Join-Path $gallery $folder))
         Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery "$folder/photo.png")
     }
@@ -65,7 +81,12 @@ try {
     $captioned = $index.'captioned.jpg'
     if ($captioned.title -cne 'Harbour at dusk' -or $captioned.width -ne 32 -or $captioned.height -ne 48) { throw 'The index does not give the IPTC object name or the turned dimensions.' }
     if ((Read-Json (Get-Answer '/api/media/meta/captioned.jpg')).Caption -cne 'Fishing boats tied up for the night.') { throw 'The IPTC caption was not stored.' }
-    if ([string](Get-Answer '/api/media/thumb/captioned.jpg').Headers['Content-Type'] -ne 'image/jpeg') { throw 'The thumbnail of a JPEG image is not a JPEG image.' }
+    $thumbnail = Get-Answer '/api/media/thumb/captioned.jpg'
+    if ([string]$thumbnail.Headers['Content-Type'] -ne 'image/jpeg') { throw 'The thumbnail of a JPEG image is not a JPEG image.' }
+    # The thumbnail is cut for the shape the browser shows: the 32 by 36 part of the turned image that is 8:9, at
+    # Thumbnail:width. It is stored upright, so that the browser has no turn left to make.
+    $shape = "$(Get-JpegShape $thumbnail)"
+    if ($shape -ne '260 292 1') { throw "The thumbnail of a turned image has width, height and EXIF orientation $shape, not 260 292 1." }
     Write-Host 'Image folder passed.'
 
     # A folder is listed under the path of its first media file, which also gives it its icon.
@@ -83,6 +104,23 @@ try {
     if ($inner.type -ne 'dir' -or $inner.title -ne 'inner') { throw 'A folder inside a folder is not listed by its path from the top.' }
     $null = Get-Answer '/api/media/icon/outer/inner/photo.png'
     Write-Host 'Folders passed.'
+
+    # Every request for a folder opens the memory-mapped file that holds the progress of a visit to it. Holding the
+    # one of a folder at 50 percent makes the gallery find a visit under way there, without any timing. The other
+    # folder called album is not held up, also not by a mapping under the bare name, which both once shared.
+    $held = New-Progress (Get-ProgressName (Join-Path $gallery 'outer/inner/album')) 50
+    $bare = New-Progress 'album' 50
+    try {
+        $null = Get-Answer '/api/dir/outer/inner/album/' 409
+        if ((Read-Json (Get-Answer '/api/dir/status/outer/inner/album/')).percent -ne 50) { throw 'A folder does not report the progress of the visit under way.' }
+        $null = Get-Answer '/api/dir/album/'
+        if ((Read-Json (Get-Answer '/api/dir/status/album/')).percent -ne 0) { throw 'A folder reports the progress of another folder with the same name.' }
+    } finally {
+        $held.Dispose()
+        $bare.Dispose()
+    }
+    if ((Read-Json (Get-Answer '/api/dir/outer/inner/album/')).'photo.png'.type -ne 'image') { throw 'A folder stayed held after its visit ended.' }
+    Write-Host 'Progress passed.'
 
     # The client folds a plain ../ before it sends, so the separators are percent-encoded. A path that leaves a folder
     # and comes back is served, which shows that the server resolves what it is sent: the refusals are the guard's own.
@@ -149,11 +187,24 @@ try {
     # RegenerateThumbnails reads every file again. Without it, an image replaced under its old name keeps its entry.
     Stop-Gallery
     New-Image $photo '30:40'
+    # A video carries a still icon from an earlier visit, here one that is no image. One video is listed itself and
+    # the other stands for its folder.
+    $clips = 'clip.mp4', 'reel/clip.mp4'
+    $null = [IO.Directory]::CreateDirectory((Join-Path $gallery 'reel'))
+    foreach ($clip in $clips) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/video.mp4') -Destination (Join-Path $gallery $clip)
+        Set-Content -LiteralPath (Join-Path $gallery $clip) -Stream 'icon.png' -Value 'An earlier icon.'
+    }
     $url = Start-Gallery $gallery 'regenerate' @{ RegenerateThumbnails = 'true' }
     $image = (Read-Json (Get-Answer '/api/dir/')).'photo.png'
     if ($image.width -ne 30 -or $image.height -ne 40) { throw 'RegenerateThumbnails did not read the replaced image.' }
     # The image is now nearer to 8:9 than to 4:3, so the thumbnail is the 24 by 27 part at Thumbnail:width.
     if ("$(Get-PngSize (Get-Answer '/api/media/thumb/photo.png'))" -ne '260 292') { throw 'RegenerateThumbnails kept the old thumbnail.' }
+    foreach ($clip in $clips) {
+        $icon = Get-Answer "/api/media/icon/$clip"
+        if ([Convert]::ToHexString($icon.RawContentStream.ToArray(), 0, 4) -ne '89504E47') { throw "RegenerateThumbnails kept the old icon of $clip." }
+        if ((Get-PngSize $icon)[0] -ne 100) { throw "The new icon of $clip is not as wide as Icon:width." }
+    }
     Write-Host 'Regeneration passed.'
 } finally {
     Stop-Gallery
