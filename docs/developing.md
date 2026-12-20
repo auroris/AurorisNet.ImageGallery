@@ -36,6 +36,8 @@ dotnet publish ImageGallery/ImageGallery.csproj -c Release -r win-x64 --self-con
 
 `dotnet run` listens on `http://localhost:5000`; set `GalleryPath` before running.
 
+`Test-VideoFallback.ps1` runs every check: its own on videos, then `tests/Test-Gallery.ps1` on images, folders, and request paths. Both need PowerShell 7.4 or later.
+
 ## Releases
 
 Dependabot tracks `Magick.NET` and `AurorisNet.ImageGallery.FFmpeg`; passing updates publish as `ImageGallery-<version>-win-x64.zip` + `.sha256` on GitHub Releases. See the shared [release guide](https://github.com/auroris/AurorisNet.Build/blob/main/docs/releasing.md).

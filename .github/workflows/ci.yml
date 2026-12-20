@@ -39,7 +39,7 @@ jobs:
       - name: Publish the application
         run: dotnet publish ImageGallery/ImageGallery.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish
 
-      - name: Test the video preview fallback
+      - name: Test the gallery
         run: ./tests/Test-VideoFallback.ps1 -PublishDirectory artifacts/publish
 
   # A workflow that runs for Dependabot gets a read-only token unless the job asks for more.
