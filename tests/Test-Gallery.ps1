@@ -128,6 +128,19 @@ try {
     $null = Get-PngSize (Get-Answer '/api/media/thumb/dot.png')
     Write-Host 'Unreadable and tiny images passed.'
 
+    # The page a visitor opens, and every script and style sheet that it or one of its scripts names, must be in the
+    # published output. A browser runs a module script only when it is served as JavaScript.
+    $files = foreach ($name in 'Default.htm', 'App.js', 'Viewer.js') {
+        $text = [Text.Encoding]::UTF8.GetString((Get-Answer "/$name").RawContentStream.ToArray())
+        [regex]::Matches($text, '["''](?:\./)?([\w./-]+\.(?:js|css))["'']') | ForEach-Object { $_.Groups[1].Value }
+    }
+    if ('App.js' -notin $files -or 'Viewer.js' -notin $files) { throw 'The page does not name its scripts in the way this test reads them.' }
+    foreach ($file in $files) {
+        $type = [string](Get-Answer "/$file").Headers['Content-Type']
+        if ($file -like '*.js' -and $type -notlike '*javascript*') { throw "$file is served as $type." }
+    }
+    Write-Host 'Page files passed.'
+
     # RegenerateThumbnails reads every file again. Without it, an image replaced under its old name keeps its entry.
     Stop-Gallery
     New-Image $photo '30:40'
