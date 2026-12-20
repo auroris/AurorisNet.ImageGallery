@@ -140,7 +140,7 @@ namespace ImageGallery.Workers
 				}
 				else if (Configuration.Get.Video.Ext.Contains(ext))
 				{
-					mediaProcessingTasks.Add(videoWorker.ProcessAsync(file, progress, Media.Type.Icon));
+					mediaProcessingTasks.Add(videoWorker.ProcessAsync(file, progress, Media.Type.Icon, overwrite));
 				}
 			}
 
@@ -154,7 +154,7 @@ namespace ImageGallery.Workers
 				}
 				else if (Configuration.Get.Video.Ext.Contains(ext))
 				{
-					mediaProcessingTasks.Add(videoWorker.ProcessAsync(file, progress, Media.Type.Thumb));
+					mediaProcessingTasks.Add(videoWorker.ProcessAsync(file, progress, Media.Type.Thumb, overwrite));
 				}
 			}
 

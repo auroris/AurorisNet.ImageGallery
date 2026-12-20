@@ -21,7 +21,7 @@ namespace ImageGallery.Workers
 		// AVERROR(ENOMEM), which a tool reports when an allocation would pass its memory limit.
 		private const int OutOfMemory = -12;
 
-		public async Task<MediaResult> ProcessAsync(FileInfo file, ProgressWorker progress, Media.Type type)
+		public async Task<MediaResult> ProcessAsync(FileInfo file, ProgressWorker progress, Media.Type type, bool overwrite = false)
 		{
 			try
 			{
@@ -57,7 +57,8 @@ namespace ImageGallery.Workers
 				}
 
 				string iconName = Media.GetIconName(file);
-				if (!file.AlternateDataStreamExists(iconName))
+				// RegenerateThumbnails asks for a new icon even when the file has one.
+				if (overwrite || !file.AlternateDataStreamExists(iconName))
 				{
 					// Use the tenth frame, or the last available frame on a shorter video.
 					string filter = $"trim=end_frame=10,scale={Configuration.Get.Image.Icon.Width}:-1,reverse";
