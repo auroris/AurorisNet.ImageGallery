@@ -230,19 +230,34 @@ namespace ImageGallery.Workers
 			if (dirty)
 			{
 				string metaFilePath = Path.Combine(workDirectory.FullName, Configuration.Get.MetaFile);
+				// The index is written beside itself and then moved into place, so a write that is cut short leaves
+				// the index of the last visit as it was.
+				string metaFileDraft = metaFilePath + ".tmp";
 				try
                 {
-					File.WriteAllText(metaFilePath, JsonSerializer.Serialize(mediaList));
+					File.WriteAllText(metaFileDraft, JsonSerializer.Serialize(mediaList));
+					try
+					{
+						File.Move(metaFileDraft, metaFilePath, overwrite: true);
+					}
+					catch (UnauthorizedAccessException e)
+					{
+						// Windows refuses to replace an index that another program holds open with "access denied".
+						// It is handled like the sharing error that writing into the open index gave.
+						throw new IOException(e.Message, e);
+					}
 				}
 				catch (IOException e) when (IsDiskFull(e))
                 {
 					logger.LogError(e, "Disk full while writing directory index {Path} on volume {Volume}",
 						metaFilePath, Path.GetPathRoot(metaFilePath));
+					DeleteDraft(metaFileDraft);
 				}
 				catch (IOException e)
                 {
 					logger.LogError(e, "Failed to write directory index {Path}. Check that the app " +
 						"has write permission to the gallery directory", metaFilePath);
+					DeleteDraft(metaFileDraft);
 				}
 			}
 
@@ -277,6 +292,21 @@ namespace ImageGallery.Workers
 			}
 
 			return null;
+		}
+
+		/// <summary>
+		/// Removes what a failed write of the index left beside it. A draft that cannot be removed is written over
+		/// by the next visit.
+		/// </summary>
+		private static void DeleteDraft(string path)
+		{
+			try
+			{
+				File.Delete(path);
+			}
+			catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+			{
+			}
 		}
 
 		/// <summary>

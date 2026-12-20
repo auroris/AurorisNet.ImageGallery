@@ -151,6 +151,19 @@ try {
     if ((Read-Json (Get-Answer '/api/dir/album/')).'photo.png'.type -ne 'image') { throw 'A folder with a cut-off index lost its image.' }
     # Throws while the stored index is still cut off.
     $null = Get-Content -LiteralPath $stored -Raw | ConvertFrom-Json
+    # The index is written beside itself and moved into place. While another program reads it, it cannot be replaced:
+    # a visit with something new to store still answers, the stored index stays whole, and the next visit stores it.
+    Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery 'album/second.png')
+    $reader = [IO.File]::Open($stored, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        if ((Read-Json (Get-Answer '/api/dir/album/')).'second.png'.type -ne 'image') { throw 'A folder whose index is being read does not list a new image.' }
+    } finally {
+        $reader.Dispose()
+    }
+    if ((Get-Content -LiteralPath $stored -Raw | ConvertFrom-Json).'second.png') { throw 'The index was replaced while another program read it.' }
+    $null = Get-Answer '/api/dir/album/'
+    if ((Get-Content -LiteralPath $stored -Raw | ConvertFrom-Json).'second.png'.Type -ne 'image') { throw 'The visit after a failed write did not store the index.' }
+    if (Test-Path -LiteralPath "$stored.tmp") { throw 'A write of the index left its draft behind.' }
     Write-Host 'Cut-off index passed.'
 
     # A file that is not an image under an image's name, and one that is empty, as an interrupted copy leaves it.
