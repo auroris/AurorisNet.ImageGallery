@@ -53,7 +53,15 @@ namespace ImageGallery.Workers
 			// Retrieve existing media list if any
 			if (File.Exists(Path.Combine(workDirectory.FullName, Configuration.Get.MetaFile)))
 			{
-				mediaListOld = JsonSerializer.Deserialize<SortedDictionary<string, DirItem>>(File.ReadAllText(Path.Combine(workDirectory.FullName, Configuration.Get.MetaFile)));
+				try
+				{
+					mediaListOld = JsonSerializer.Deserialize<SortedDictionary<string, DirItem>>(File.ReadAllText(Path.Combine(workDirectory.FullName, Configuration.Get.MetaFile)));
+				}
+				catch (JsonException ex)
+				{
+					// A write that was cut short leaves an index that cannot be read. Start from none, so it is built again.
+					logger.LogWarning(ex, "Directory index in {Path} cannot be read and is built again", workDirectory.FullName);
+				}
 			}
 
 			// List directories in the dir
