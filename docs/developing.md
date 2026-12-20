@@ -11,7 +11,7 @@ Swagger UI is available at `/swagger` in the `Development` environment.
 | `GET /api/media/thumb/{path}` / `icon/{path}` / `meta/{path}` | Thumbnail stream, icon stream, or `{ "Caption": "..." }` (`404` if not yet generated). |
 | `GET /api/media/file/{path}` | Original file with HTTP range support for video seeking. |
 
-Videos that fail preview generation stay clickable with `"previewUnavailable": true` in `_meta.json`.
+Videos that fail preview generation stay clickable: the folder index marks them `"previewUnavailable": true`, which `_meta.json` stores as `"PreviewUnavailable": true`.
 
 Each FFmpeg and FFprobe run is confined to a Windows job object: it cannot start another process, and Windows ends it when the gallery exits. `MediaToolTimeout` and `MediaToolMemoryLimit` bound its time and memory. A video that passes either limit is logged as a warning and marked `previewUnavailable`; it is tried again after the file changes or with `RegenerateThumbnails`.
 
