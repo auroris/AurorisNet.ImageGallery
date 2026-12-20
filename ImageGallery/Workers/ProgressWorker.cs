@@ -68,7 +68,9 @@ namespace ImageGallery.Workers
         {
             int initiated = workInitiated; // set before tasks start; safe to read without lock
             int completed = Volatile.Read(ref workCompleted);
-            byte percent = initiated == 0 ? (byte)0 : (byte)((float)completed / (float)initiated * 100);
+            // A visit that finds a percentage above zero takes the directory as being generated, so registered
+            // work never shows as zero, also before its first item is done.
+            byte percent = initiated == 0 ? (byte)0 : Math.Max((byte)1, (byte)((float)completed / (float)initiated * 100));
 
             string currentWork = _lastFinishedWork;
             byte[] workBytes = Encoding.UTF8.GetBytes(currentWork);
@@ -85,7 +87,7 @@ namespace ImageGallery.Workers
 
         /// <summary>
         /// Reads the current completion percentage (0–100) from the MMF.
-        /// Returns 0 when no work has started yet.
+        /// Returns 0 when no work has started yet, and at least 1 once work is registered.
         /// </summary>
         public int GetProgress()
         {
