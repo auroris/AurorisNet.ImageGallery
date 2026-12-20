@@ -115,6 +115,9 @@ namespace ImageGallery.Controllers
         // Returns null if the path escapes the gallery root, preventing directory traversal.
         private FileInfo GetFileInfo(string requestPath)
         {
+            // A route with nothing after its name binds no path.
+            if (requestPath == null) { return null; }
+
             String reqPath = requestPath.Replace('/', Path.DirectorySeparatorChar);
             // Normalize both paths to prevent traversal via ../ sequences
             String galleryRoot = Path.GetFullPath(Configuration.Get.GalleryPath) + Path.DirectorySeparatorChar;
