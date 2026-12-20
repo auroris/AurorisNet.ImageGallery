@@ -74,9 +74,14 @@ try {
     if ($album.type -ne 'dir' -or $album.title -ne 'album' -or $nested.type -ne 'dir' -or $nested.title -ne 'outer') { throw 'A folder is not listed under its first media file.' }
     $icon = Get-Answer '/api/media/icon/album/photo.png'
     if ([string]$icon.Headers['Content-Type'] -ne 'image/png' -or "$(Get-PngSize $icon)" -ne '100 67') { throw 'The folder icon does not fit Icon:width and Icon:height.' }
-    $inside = Read-Json (Get-Answer '/api/dir/album')
+    # The page asks for a folder with a slash at the end. Inside a folder, files are listed by name and folders still
+    # by their path from the top of the gallery, which is where the page looks for their icons.
+    $inside = Read-Json (Get-Answer '/api/dir/album/')
     if ("$($inside.PSObject.Properties.Name)" -ne 'photo.png' -or $inside.'photo.png'.type -ne 'image') { throw 'A folder does not list its own image.' }
     $null = Get-Answer '/api/media/thumb/album/photo.png'
+    $inner = (Read-Json (Get-Answer '/api/dir/outer/')).'outer/inner/photo.png'
+    if ($inner.type -ne 'dir' -or $inner.title -ne 'inner') { throw 'A folder inside a folder is not listed by its path from the top.' }
+    $null = Get-Answer '/api/media/icon/outer/inner/photo.png'
     Write-Host 'Folders passed.'
 
     # The client folds a plain ../ before it sends, so the separators are percent-encoded. A path that leaves a folder
@@ -105,7 +110,7 @@ try {
     # An index that was cut short, as a full disk or a stopped server leaves it, is built again.
     $stored = Join-Path $gallery 'album/_meta.json'
     Set-Content -LiteralPath $stored -Value (Get-Content -LiteralPath $stored -Raw).Substring(0, 20) -NoNewline
-    if ((Read-Json (Get-Answer '/api/dir/album')).'photo.png'.type -ne 'image') { throw 'A folder with a cut-off index lost its image.' }
+    if ((Read-Json (Get-Answer '/api/dir/album/')).'photo.png'.type -ne 'image') { throw 'A folder with a cut-off index lost its image.' }
     # Throws while the stored index is still cut off.
     $null = Get-Content -LiteralPath $stored -Raw | ConvertFrom-Json
     Write-Host 'Cut-off index passed.'
@@ -119,7 +124,7 @@ try {
     $index = Read-Json (Get-Answer '/api/dir/')
     if ($index.'photo.png'.type -ne 'image' -or $index.'captioned.jpg'.type -ne 'image') { throw 'An unreadable image hid the readable ones.' }
     if ($index.'broken.png' -or $index.'zero.png') { throw 'An unreadable image is listed.' }
-    if (@((Read-Json (Get-Answer '/api/dir/damaged')).PSObject.Properties).Count) { throw 'An unreadable image is listed in its own folder.' }
+    if (@((Read-Json (Get-Answer '/api/dir/damaged/')).PSObject.Properties).Count) { throw 'An unreadable image is listed in its own folder.' }
 
     # A one-pixel image is smaller than either crop ratio and still gets a thumbnail.
     [IO.File]::WriteAllBytes((Join-Path $gallery 'dot.png'), [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4z8AAAAMBAQD3A0FDAAAAAElFTkSuQmCC'))
