@@ -95,11 +95,38 @@ try {
         '/api/dir/missing'
         '/api/dir/status/missing'
     )
+    # A media route with nothing after it names no file.
     foreach ($route in 'file', 'thumb', 'icon', 'meta') {
-        $refused += "/api/media/$route/$outside%5Cphoto.png", "/api/media/$route/missing.png"
+        $refused += "/api/media/$route/$outside%5Cphoto.png", "/api/media/$route/missing.png", "/api/media/$route/"
     }
     foreach ($path in $refused) { $null = Get-Answer $path 404 }
     Write-Host 'Paths outside the gallery passed.'
+
+    # An index that was cut short, as a full disk or a stopped server leaves it, is built again.
+    $stored = Join-Path $gallery 'album/_meta.json'
+    Set-Content -LiteralPath $stored -Value (Get-Content -LiteralPath $stored -Raw).Substring(0, 20) -NoNewline
+    if ((Read-Json (Get-Answer '/api/dir/album')).'photo.png'.type -ne 'image') { throw 'A folder with a cut-off index lost its image.' }
+    # Throws while the stored index is still cut off.
+    $null = Get-Content -LiteralPath $stored -Raw | ConvertFrom-Json
+    Write-Host 'Cut-off index passed.'
+
+    # A file that is not an image under an image's name, and one that is empty, as an interrupted copy leaves it.
+    # Both are left out, and neither hides the rest of the folder or the folder that holds only such a file.
+    Set-Content -LiteralPath (Join-Path $gallery 'broken.png') -Value 'Not an image.'
+    [IO.File]::WriteAllBytes((Join-Path $gallery 'zero.png'), [byte[]]::new(0))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $gallery 'damaged'))
+    Set-Content -LiteralPath (Join-Path $gallery 'damaged/broken.png') -Value 'Not an image.'
+    $index = Read-Json (Get-Answer '/api/dir/')
+    if ($index.'photo.png'.type -ne 'image' -or $index.'captioned.jpg'.type -ne 'image') { throw 'An unreadable image hid the readable ones.' }
+    if ($index.'broken.png' -or $index.'zero.png') { throw 'An unreadable image is listed.' }
+    if (@((Read-Json (Get-Answer '/api/dir/damaged')).PSObject.Properties).Count) { throw 'An unreadable image is listed in its own folder.' }
+
+    # A one-pixel image is smaller than either crop ratio and still gets a thumbnail.
+    [IO.File]::WriteAllBytes((Join-Path $gallery 'dot.png'), [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4z8AAAAMBAQD3A0FDAAAAAElFTkSuQmCC'))
+    $dot = (Read-Json (Get-Answer '/api/dir/')).'dot.png'
+    if ($dot.type -ne 'image' -or $dot.width -ne 1 -or $dot.height -ne 1) { throw 'A one-pixel image is not listed.' }
+    $null = Get-PngSize (Get-Answer '/api/media/thumb/dot.png')
+    Write-Host 'Unreadable and tiny images passed.'
 
     # RegenerateThumbnails reads every file again. Without it, an image replaced under its old name keeps its entry.
     Stop-Gallery
