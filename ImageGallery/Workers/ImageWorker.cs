@@ -14,7 +14,8 @@ namespace ImageGallery.Workers
 	///   <item><description>
 	///     <b>Thumbnail</b> — the image is cropped to the best-fit aspect ratio (landscape 4:3 or
 	///     portrait 8:9) centred on the subject, then scaled to the configured thumbnail dimensions.
-	///     Written to the file's NTFS alternate data stream.
+	///     The ratio is chosen for the image as its EXIF orientation shows it, and the thumbnail is
+	///     stored upright. Written to the file's NTFS alternate data stream.
 	///   </description></item>
 	///   <item><description>
 	///     <b>Icon</b> — the image is scaled down to icon dimensions without cropping.
@@ -55,16 +56,24 @@ namespace ImageGallery.Workers
 						using MagickImage image = new MagickImage(file.FullName);
 						(result.Width, result.Height) = GetDisplayDimensions(image);
 
-						// Compute new dimensions
-						Media.Dimension imageCrop = Media.GetCroppedThumbnailDimensions((int)image.Width, (int)image.Height, true);
+						// Compute new dimensions for the shape the browser shows, which EXIF orientation may have turned
+						Media.Dimension imageCrop = Media.GetCroppedThumbnailDimensions(result.Width, result.Height, true);
 
-						// Crop image
-						image.Crop(new MagickGeometry(imageCrop.CropLeft, imageCrop.CropTop, (uint)imageCrop.CropWidth, (uint)imageCrop.CropHeight));
+						// Crop and resize the stored pixels. A quarter turn swaps their axes.
+						bool quarterTurn = IsQuarterTurn(image);
+						image.Crop(quarterTurn
+							? new MagickGeometry(imageCrop.CropTop, imageCrop.CropLeft, (uint)imageCrop.CropHeight, (uint)imageCrop.CropWidth)
+							: new MagickGeometry(imageCrop.CropLeft, imageCrop.CropTop, (uint)imageCrop.CropWidth, (uint)imageCrop.CropHeight));
 
 						// Resize image to thumbnail
-						MagickGeometry thumbSize = new MagickGeometry((uint)imageCrop.Width, (uint)imageCrop.Height);
+						MagickGeometry thumbSize = quarterTurn
+							? new MagickGeometry((uint)imageCrop.Height, (uint)imageCrop.Width)
+							: new MagickGeometry((uint)imageCrop.Width, (uint)imageCrop.Height);
 						thumbSize.IgnoreAspectRatio = false;
 						image.Resize(thumbSize);
+
+						// Store the thumbnail upright. It is small by now, so the turn costs little.
+						image.AutoOrient();
 
 						// Write the thumbnail to disk
 						using (FileStream writeStream = file.GetAlternateDataStream(Media.GetThumbName(file), FileMode.Create).OpenWrite())
@@ -156,10 +165,15 @@ namespace ImageGallery.Workers
 		internal static (int Width, int Height) GetDisplayDimensions(MagickImage image)
 		{
 			// Browsers apply EXIF orientation to the original; quarter turns swap its axes.
-			return image.Orientation is Orientation.LeftTop or Orientation.RightTop
-				or Orientation.RightBottom or Orientation.LeftBottom
+			return IsQuarterTurn(image)
 				? ((int)image.Height, (int)image.Width)
 				: ((int)image.Width, (int)image.Height);
+		}
+
+		private static bool IsQuarterTurn(MagickImage image)
+		{
+			return image.Orientation is Orientation.LeftTop or Orientation.RightTop
+				or Orientation.RightBottom or Orientation.LeftBottom;
 		}
 
 		/// <summary>
