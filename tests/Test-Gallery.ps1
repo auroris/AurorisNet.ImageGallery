@@ -28,6 +28,8 @@ try {
     $photo = Join-Path $gallery 'photo.png'
     New-Image $photo '48:32'
     Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery 'Shot.PNG')
+    # A 48 by 32 JPEG whose EXIF orientation is a quarter turn, with an IPTC object name and caption.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/captioned.jpg') -Destination $gallery
     Set-Content -LiteralPath (Join-Path $gallery 'notes.txt') -Value 'Not media.'
     foreach ($folder in 'album', 'outer/inner', '$hidden') {
         $null = [IO.Directory]::CreateDirectory((Join-Path $gallery $folder))
@@ -48,7 +50,7 @@ try {
 
     $index = Read-Json (Get-Answer '/api/dir/')
     $names = @($index.PSObject.Properties.Name)
-    if (Compare-Object $names 'album/photo.png', 'outer/inner/photo.png', 'photo.png', 'Shot.PNG') { throw "Unexpected index entries: $names." }
+    if (Compare-Object $names 'album/photo.png', 'captioned.jpg', 'outer/inner/photo.png', 'photo.png', 'Shot.PNG') { throw "Unexpected index entries: $names." }
     $image = $index.'photo.png'
     if ($image.type -ne 'image' -or $image.title -ne 'photo.png' -or $image.width -ne 48 -or $image.height -ne 32) { throw 'The index does not describe the image.' }
     # The thumbnail is the largest 4:3 part of the image, 40 by 30, at Thumbnail:width.
@@ -59,6 +61,11 @@ try {
     $caption = Get-Answer '/api/media/meta/photo.png'
     if ([string]$caption.Headers['Content-Type'] -notlike 'application/json*' -or 'Caption' -cnotin (Read-Json $caption).PSObject.Properties.Name) { throw 'The image has no caption record.' }
     if ($index.'Shot.PNG'.type -ne 'image' -or [string](Get-Answer '/api/media/thumb/Shot.PNG').Headers['Content-Type'] -ne 'image/png') { throw 'An upper-case extension was not treated as an image.' }
+    # A browser turns the original as its EXIF orientation says, so the index gives the turned width and height.
+    $captioned = $index.'captioned.jpg'
+    if ($captioned.title -cne 'Harbour at dusk' -or $captioned.width -ne 32 -or $captioned.height -ne 48) { throw 'The index does not give the IPTC object name or the turned dimensions.' }
+    if ((Read-Json (Get-Answer '/api/media/meta/captioned.jpg')).Caption -cne 'Fishing boats tied up for the night.') { throw 'The IPTC caption was not stored.' }
+    if ([string](Get-Answer '/api/media/thumb/captioned.jpg').Headers['Content-Type'] -ne 'image/jpeg') { throw 'The thumbnail of a JPEG image is not a JPEG image.' }
     Write-Host 'Image folder passed.'
 
     # A folder is listed under the path of its first media file, which also gives it its icon.

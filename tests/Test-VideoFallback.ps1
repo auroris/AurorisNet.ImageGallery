@@ -17,6 +17,8 @@ try {
     $gallery = $scratch.CreateSubdirectory($scratch.Name).FullName
     $good = Join-Path $gallery 'good.mp4'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fixtures/video.mp4') -Destination $good
+    # The same video under an extension that the Videos setting does not list until this run adds it.
+    Copy-Item -LiteralPath $good -Destination (Join-Path $gallery 'clip.mov')
 
     # The synthetic H.264 fixture puts its metadata before the media payload. Both truncated
     # copies retain valid dimensions. One has no packets and the other has the start of its first packet.
@@ -31,7 +33,7 @@ try {
     )
     if ($LASTEXITCODE -ne 0) { throw 'Could not generate the encrypted test input.' }
 
-    $url = Start-Gallery $gallery 'server'
+    $url = Start-Gallery $gallery 'server' @{ Videos__1 = 'mov' }
 
     $lock = [IO.File]::Open($good, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
     try {
@@ -52,6 +54,8 @@ try {
     if ([string]$icon.Headers['Content-Type'] -ne 'image/png' -or (Get-PngSize $icon)[0] -ne 100) { throw 'Unexpected icon for the playable video.' }
     $range = Invoke-WebRequest "$url/api/media/file/good.mp4" -Headers @{Range = 'bytes=0-7'} -TimeoutSec 10
     if ($range.StatusCode -ne 206 -or [string]$range.Headers['Content-Range'] -ne "bytes 0-7/$($bytes.Length)") { throw 'A byte range of the playable video was not served.' }
+    if ($index.'clip.mov'.type -ne 'video' -or $index.'clip.mov'.previewUnavailable -or
+        [string](Get-Answer '/api/media/thumb/clip.mov').Headers['Content-Type'] -ne 'video/mp4') { throw 'The preview of a MOV video is not served as MP4.' }
     foreach ($name in 'empty.mp4', 'partial.mp4', 'encrypted.mp4') {
         if ($index.$name.type -ne 'video' -or !$index.$name.previewUnavailable) { throw "Missing original-file fallback for $name." }
         $original = Invoke-WebRequest "$url/api/media/file/$name" -Headers @{Range = 'bytes=0-7'} -TimeoutSec 10
