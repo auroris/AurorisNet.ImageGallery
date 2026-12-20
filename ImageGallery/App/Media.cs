@@ -58,7 +58,7 @@ namespace ImageGallery
         public static string GetIconName(FileInfo file)
         {
             if (file == null) { return null; }
-            String ext = file.Extension.ToLower().Trim('.');
+            String ext = file.Extension.ToLowerInvariant().Trim('.');
 
             if (Configuration.Get.Video.Ext.Contains(ext))
             {

@@ -102,7 +102,7 @@ namespace ImageGallery.Workers
 				if (!mediaListOld.TryGetValue(file.Name, out DirItem cachedItem) || overwrite
 					|| (cachedItem.PreviewUnavailable && cachedItem.Updated != file.LastWriteTimeUtc))
 				{
-					String ext = file.Extension.ToLower().Trim('.');
+					String ext = file.Extension.ToLowerInvariant().Trim('.');
 					if (Configuration.Get.Image.Ext.Contains(ext) || Configuration.Get.Video.Ext.Contains(ext))
 					{
 						progress.AddWork(file.FullName);
@@ -133,7 +133,7 @@ namespace ImageGallery.Workers
 			// Queue the icon-generating jobs for folders
 			foreach (FileInfo file in iconWork)
             {
-				String ext = file.Extension.ToLower().Trim('.');
+				String ext = file.Extension.ToLowerInvariant().Trim('.');
 				if (Configuration.Get.Image.Ext.Contains(ext))
 				{
 					mediaProcessingTasks.Add(imageWorker.ProcessAsync(file, progress, Media.Type.Icon));
@@ -147,7 +147,7 @@ namespace ImageGallery.Workers
 			// Queue the thumbnail-generating jobs for files
 			foreach (FileInfo file in thumbWork)
 			{
-				String ext = file.Extension.ToLower().Trim('.');
+				String ext = file.Extension.ToLowerInvariant().Trim('.');
 				if (Configuration.Get.Image.Ext.Contains(ext))
 				{
 					mediaProcessingTasks.Add(imageWorker.ProcessAsync(file, progress, Media.Type.Thumb));
@@ -162,7 +162,7 @@ namespace ImageGallery.Workers
 			{
 				dirty = true;
 
-				string ext = mediaResult.File.Extension.ToLower().Trim('.');
+				string ext = mediaResult.File.Extension.ToLowerInvariant().Trim('.');
 				if (mediaResult.Type == Media.Type.Thumb)
 				{
 					// An image that cannot be read has no original worth opening, unlike a video. It is left out, and
@@ -260,7 +260,7 @@ namespace ImageGallery.Workers
 		{
 			foreach (FileInfo file in directory.GetFiles())
 			{
-				String ext = file.Extension.ToLower().Trim('.');
+				String ext = file.Extension.ToLowerInvariant().Trim('.');
 				if (Configuration.Get.Image.Ext.Contains(ext) || Configuration.Get.Video.Ext.Contains(ext))
 				{
 					return file;
