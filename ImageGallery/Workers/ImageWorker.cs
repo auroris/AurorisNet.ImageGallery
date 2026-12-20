@@ -86,6 +86,13 @@ namespace ImageGallery.Workers
 							"supports NTFS alternate data streams and the app has write permission", file.FullName);
 						throw;
 					}
+					catch (MagickException ex)
+					{
+						// ImageMagick cannot read or convert this file. Its folder is served without it.
+						logger.LogWarning(ex, "No thumbnail for image {Path}, which cannot be read", file.FullName);
+						result.PreviewUnavailable = true;
+						progress.FinishedWork(file.FullName);
+					}
 					catch (Exception ex)
 					{
 						logger.LogError(ex, "Failed to generate thumbnail for image {Path}", file.FullName);
@@ -127,6 +134,13 @@ namespace ImageGallery.Workers
 						logger.LogError(ex, "I/O error writing icon ADS for image {Path}. Verify the volume " +
 							"supports NTFS alternate data streams and the app has write permission", file.FullName);
 						throw;
+					}
+					catch (MagickException ex)
+					{
+						// ImageMagick cannot read or convert this file. The folder it stands for is listed without an icon.
+						logger.LogWarning(ex, "No icon for image {Path}, which cannot be read", file.FullName);
+						result.PreviewUnavailable = true;
+						progress.FinishedWork(file.FullName);
 					}
 					catch (Exception ex)
 					{

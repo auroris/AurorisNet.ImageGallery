@@ -165,6 +165,10 @@ namespace ImageGallery.Workers
 				string ext = mediaResult.File.Extension.ToLower().Trim('.');
 				if (mediaResult.Type == Media.Type.Thumb)
 				{
+					// An image that cannot be read has no original worth opening, unlike a video. It is left out, and
+					// because it is not in the index, the next visit tries it again.
+					if (mediaResult.PreviewUnavailable && Configuration.Get.Image.Ext.Contains(ext)) continue;
+
 					DirItem item = new DirItem
 					{
 						Title = mediaResult.Title,

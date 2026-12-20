@@ -34,7 +34,9 @@ namespace ImageGallery
         /// <summary>Whether this job produced a thumbnail or an icon.</summary>
         public Media.Type Type;
 
-        /// <summary>The original video can be served, but its preview could not be decoded.</summary>
+        /// <summary>
+        /// No preview could be made. A video is still served as its original file; an image is left out of its folder.
+        /// </summary>
         public bool PreviewUnavailable;
     }
 }
