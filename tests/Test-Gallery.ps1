@@ -1,0 +1,111 @@
+#Requires -Version 7.4
+# Run against a framework-dependent Windows publish. Checks images, folders, the paths the gallery refuses and
+# RegenerateThumbnails. Test-VideoFallback.ps1 runs this script after its own checks.
+param([Parameter(Mandatory)][string] $PublishDirectory)
+
+$ErrorActionPreference = 'Stop'
+$source = (Resolve-Path -LiteralPath $PublishDirectory).Path
+$scratch = [IO.Directory]::CreateTempSubdirectory('ImageGallery-gallery-')
+$server = $null
+. (Join-Path $PSScriptRoot 'GalleryHost.ps1')
+
+# Writes one frame of the video fixture as a PNG image of the given size, with the gallery's own FFmpeg.
+function New-Image([string] $path, [string] $size) {
+    & (Join-Path $publish 'ffmpeg/ffmpeg.exe') -v error -nostdin -y -i (Join-Path $PSScriptRoot 'fixtures/video.mp4') -map 0:V:0 `
+        -vf "scale=$size" -frames:v 1 -c:v png -f image2 -update 1 $path
+    if ($LASTEXITCODE -ne 0) { throw "Could not generate $path." }
+}
+
+try {
+    # The app writes its log beside the executable. Keep the release output pristine.
+    $publish = Join-Path $scratch 'app'
+    Copy-Item -LiteralPath $source -Destination $publish -Recurse
+    # Progress uses a named memory-mapped file per gallery directory. Give this run a unique name.
+    $gallery = $scratch.CreateSubdirectory($scratch.Name).FullName
+
+    # The same 48 by 32 image at the top, in a folder and two folders down. A folder without media, a folder whose
+    # name starts with $ and a file that is not media must stay out of the index.
+    $photo = Join-Path $gallery 'photo.png'
+    New-Image $photo '48:32'
+    Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery 'Shot.PNG')
+    Set-Content -LiteralPath (Join-Path $gallery 'notes.txt') -Value 'Not media.'
+    foreach ($folder in 'album', 'outer/inner', '$hidden') {
+        $null = [IO.Directory]::CreateDirectory((Join-Path $gallery $folder))
+        Copy-Item -LiteralPath $photo -Destination (Join-Path $gallery "$folder/photo.png")
+    }
+    $null = [IO.Directory]::CreateDirectory((Join-Path $gallery 'empty'))
+    Set-Content -LiteralPath (Join-Path $gallery 'empty/notes.txt') -Value 'Not media.'
+
+    # A folder beside the gallery whose name starts with the gallery's name. Its image carries the streams that the
+    # gallery serves, so a request that got out would be answered.
+    $sibling = [IO.Directory]::CreateDirectory("${gallery}-sibling").FullName
+    Copy-Item -LiteralPath $photo -Destination (Join-Path $sibling 'photo.png')
+    foreach ($stream in 'thumbnail.png', 'icon.png', '_meta.json') {
+        Set-Content -LiteralPath (Join-Path $sibling 'photo.png') -Stream $stream -Value 'Outside the gallery.'
+    }
+
+    $url = Start-Gallery $gallery 'server'
+
+    $index = Read-Json (Get-Answer '/api/dir/')
+    $names = @($index.PSObject.Properties.Name)
+    if (Compare-Object $names 'album/photo.png', 'outer/inner/photo.png', 'photo.png', 'Shot.PNG') { throw "Unexpected index entries: $names." }
+    $image = $index.'photo.png'
+    if ($image.type -ne 'image' -or $image.title -ne 'photo.png' -or $image.width -ne 48 -or $image.height -ne 32) { throw 'The index does not describe the image.' }
+    # The thumbnail is the largest 4:3 part of the image, 40 by 30, at Thumbnail:width.
+    $thumbnail = Get-Answer '/api/media/thumb/photo.png'
+    if ([string]$thumbnail.Headers['Content-Type'] -ne 'image/png' -or "$(Get-PngSize $thumbnail)" -ne '260 195') { throw 'Unexpected image thumbnail.' }
+    $original = Get-Answer '/api/media/file/photo.png'
+    if ([string]$original.Headers['Content-Type'] -ne 'image/png' -or "$(Get-PngSize $original)" -ne '48 32') { throw 'The original image was not served.' }
+    $caption = Get-Answer '/api/media/meta/photo.png'
+    if ([string]$caption.Headers['Content-Type'] -notlike 'application/json*' -or 'Caption' -cnotin (Read-Json $caption).PSObject.Properties.Name) { throw 'The image has no caption record.' }
+    if ($index.'Shot.PNG'.type -ne 'image' -or [string](Get-Answer '/api/media/thumb/Shot.PNG').Headers['Content-Type'] -ne 'image/png') { throw 'An upper-case extension was not treated as an image.' }
+    Write-Host 'Image folder passed.'
+
+    # A folder is listed under the path of its first media file, which also gives it its icon.
+    $album = $index.'album/photo.png'
+    $nested = $index.'outer/inner/photo.png'
+    if ($album.type -ne 'dir' -or $album.title -ne 'album' -or $nested.type -ne 'dir' -or $nested.title -ne 'outer') { throw 'A folder is not listed under its first media file.' }
+    $icon = Get-Answer '/api/media/icon/album/photo.png'
+    if ([string]$icon.Headers['Content-Type'] -ne 'image/png' -or "$(Get-PngSize $icon)" -ne '100 67') { throw 'The folder icon does not fit Icon:width and Icon:height.' }
+    $inside = Read-Json (Get-Answer '/api/dir/album')
+    if ("$($inside.PSObject.Properties.Name)" -ne 'photo.png' -or $inside.'photo.png'.type -ne 'image') { throw 'A folder does not list its own image.' }
+    $null = Get-Answer '/api/media/thumb/album/photo.png'
+    Write-Host 'Folders passed.'
+
+    # The client folds a plain ../ before it sends, so the separators are percent-encoded. A path that leaves a folder
+    # and comes back is served, which shows that the server resolves what it is sent: the refusals are the guard's own.
+    $null = Get-Answer '/api/media/file/album%5C..%5Cphoto.png'
+    $null = Get-Answer '/api/dir/album%5C..%5Calbum'
+    $outside = "..%5C$($scratch.Name)-sibling"
+    $refused = @(
+        '/api/media/file/..%5Capp%5Cappsettings.json'
+        "/api/media/file/$([uri]::EscapeDataString((Join-Path $publish 'appsettings.json')))"
+        '/api/dir/..%5C'
+        '/api/dir/status/..%5C'
+        "/api/dir/$outside"
+        "/api/dir/status/$outside"
+        "/api/dir/$([uri]::EscapeDataString($sibling))"
+        '/api/dir/missing'
+        '/api/dir/status/missing'
+    )
+    foreach ($route in 'file', 'thumb', 'icon', 'meta') {
+        $refused += "/api/media/$route/$outside%5Cphoto.png", "/api/media/$route/missing.png"
+    }
+    foreach ($path in $refused) { $null = Get-Answer $path 404 }
+    Write-Host 'Paths outside the gallery passed.'
+
+    # RegenerateThumbnails reads every file again. Without it, an image replaced under its old name keeps its entry.
+    Stop-Gallery
+    New-Image $photo '30:40'
+    $url = Start-Gallery $gallery 'regenerate' @{ RegenerateThumbnails = 'true' }
+    $image = (Read-Json (Get-Answer '/api/dir/')).'photo.png'
+    if ($image.width -ne 30 -or $image.height -ne 40) { throw 'RegenerateThumbnails did not read the replaced image.' }
+    # The image is now nearer to 8:9 than to 4:3, so the thumbnail is the 24 by 27 part at Thumbnail:width.
+    if ("$(Get-PngSize (Get-Answer '/api/media/thumb/photo.png'))" -ne '260 292') { throw 'RegenerateThumbnails kept the old thumbnail.' }
+    Write-Host 'Regeneration passed.'
+} finally {
+    Stop-Gallery
+    if ($scratch.Parent.FullName.TrimEnd('\') -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
+        Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
+    }
+}

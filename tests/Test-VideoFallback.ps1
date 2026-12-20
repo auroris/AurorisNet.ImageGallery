@@ -1,5 +1,6 @@
 #Requires -Version 7.4
-# Run against a framework-dependent Windows publish, using its own FFmpeg tools.
+# Run against a framework-dependent Windows publish, using its own FFmpeg tools. The workflows and the developing guide
+# name this script alone, so it ends by running Test-Gallery.ps1, which checks images, folders and request paths.
 param([Parameter(Mandatory)][string] $PublishDirectory)
 
 $ErrorActionPreference = 'Stop'
@@ -90,3 +91,5 @@ try {
         Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
     }
 }
+
+& (Join-Path $PSScriptRoot 'Test-Gallery.ps1') -PublishDirectory $source
